@@ -5,7 +5,7 @@ celery_app = Celery(
     "worker",
     broker=REDIS_URL,
     backend=REDIS_URL,
-    include=["backend.tasks"]
+    include=["web_app.backend.tasks"]
 )
 
 celery_app.conf.update(
