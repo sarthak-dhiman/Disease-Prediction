@@ -82,24 +82,54 @@ The system features a **FastAPI** backend for high-performance inference and a *
 *   `dataset_jaundice_eyes/`: Training data for eye segmentation.
 *   `saved_models/`: Stores `.keras` and `.pt` model files.
 
-### Setup & Running
+### Initial Setup Flow
 
-**1. Backend**
+**1. Prerequisites**
+*   **Python**: Ensure you have Python 3.10 installed.
+*   **Git**: For cloning the repository.
+*   **CUDA (Optional)**: For GPU acceleration (recommended for faster inference).
+
+**2. Installation**
+
+1.  **Clone the Repository**:
+    ```bash
+    git clone <repository_url>
+    cd <repository_name>
+    ```
+
+2.  **Create & Activate Virtual Environment**:
+    ```bash
+    # Windows
+    python -m venv venv_310
+    .\venv_310\Scripts\Activate.ps1
+    ```
+
+3.  **Install Dependencies**:
+    ```bash
+    pip install -r requirements.txt
+    ```
+
+**3. Model Acquisition (Auto-Setup)**
+*   The system uses a **SegFormer** model for eye segmentation (`jonathandinu/face-parsing`).
+*   **You do NOT need to manually download this.**
+*   The first time you run the application (or `segformer_utils.py`), the script will **automatically download** the necessary model files from HuggingFace and save them to `saved_models/segformer/`.
+*   *Note: Ensure you have an internet connection for this first run.*
+
+**4. Running the Application**
+
+**Backend Server (Dev Mode)**:
 ```bash
-# Activate Virtual Environment (Windows)
-./venv_310/Scripts/Activate.ps1
-
-# Run Server
 uvicorn app.main:app --reload
 ```
 
-**2. Frontend**
+**Frontend (React)**:
 ```bash
 cd client
+npm install  # First time only
 npm run dev
 ```
 
-**3. Training**
+**5. Training**
 *   **Skin Model**: `python train_skin_model.py`
 *   **Jaundice Model**: `python train_jaundice_with_sclera.py`
 

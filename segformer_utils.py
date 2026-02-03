@@ -14,25 +14,40 @@ class SegFormerWrapper:
         Initializes the Face Parsing model (SegFormer/ConvNeXt-based).
         Default: jonathandinu/face-parsing (19 classes)
         """
-        print(f"Loading Face Parsing Model: {model_name}...")
         try:
-            # Try Local Path First (For Standalone App)
-            # Try Local Path First (For Standalone App)
+            print(f"Loading Face Parsing Model: {model_name}...")
+            
+            # 1. Determine Local Path
             if getattr(sys, 'frozen', False):
                 base_dir = os.path.dirname(sys.executable)
             else:
                 base_dir = os.getcwd()
-                
             local_path = os.path.join(base_dir, "saved_models", "segformer")
+
+            # 2. Check if VALID local model exists (must have weights)
+            has_local_weights = False
             if os.path.exists(local_path):
+                files = os.listdir(local_path)
+                # Check for any standard weight file
+                weight_files = ['model.safetensors', 'pytorch_model.bin', 'tf_model.h5']
+                if any(w in files for w in weight_files):
+                    has_local_weights = True
+            
+            # 3. Load
+            if has_local_weights:
                 print(f"Loading from local path: {local_path}")
-                self.processor = SegformerImageProcessor.from_pretrained(local_path)
+                self.processor = SegFormerImageProcessor.from_pretrained(local_path)
                 self.model = AutoModelForSemanticSegmentation.from_pretrained(local_path)
             else:
                 # Fallback to HuggingFace
-                print(f"Local path not found. Downloading {model_name}...")
+                print(f"Local model missing or incomplete. Downloading {model_name}...")
                 self.processor = SegformerImageProcessor.from_pretrained(model_name)
                 self.model = AutoModelForSemanticSegmentation.from_pretrained(model_name)
+                
+                # Optional: Save it for next time (Create directory if needed)
+                if not os.path.exists(local_path):
+                    os.makedirs(local_path, exist_ok=True)
+                # We don't auto-save here to avoid slowing down, but user can manually copy if needed.
             
             # Move to GPU if available
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
