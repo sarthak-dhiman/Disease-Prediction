@@ -19,7 +19,7 @@ class DenseWrapper(DenseLayer):
         super().__init__(*args, **kwargs)
 
 # --- CONFIGURATION ---
-MODEL_PATH = Path("saved_models/optimized_skin_model.keras")
+MODEL_PATH = Path("saved_models/_skin_model.keras")
 MAPPING_PATH = Path("saved_models/new_class_indices.json")
 
 # --- LOAD RESOURCES (LAZY) ---
@@ -31,7 +31,7 @@ def get_model_and_mapping():
     if _model is not None:
         return _model, _idx_to_class
 
-    MODEL_PATH = Path("saved_models/optimized_skin_model.keras")
+    MODEL_PATH = Path("saved_models/_skin_model.keras")
     MAPPING_PATH = Path("saved_models/new_class_indices.json")
 
     # Fallback paths
@@ -41,7 +41,7 @@ def get_model_and_mapping():
         BASE_DIR = Path(__file__).parent
 
     # Try explicit path from Base Dir
-    MODEL_PATH = BASE_DIR / "saved_models" / "optimized_skin_model.keras"
+    MODEL_PATH = BASE_DIR / "saved_models" / "_skin_model.keras"
     MAPPING_PATH = BASE_DIR / "saved_models" / "new_class_indices.json"
 
     print(f"⏳ Loading model from {MODEL_PATH}...")

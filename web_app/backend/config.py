@@ -11,7 +11,7 @@ REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 
 # Models
 JAUNDICE_MODEL_PATH = MODEL_DIR / "jaundice_model.keras"
-SKIN_MODEL_PATH = MODEL_DIR / "optimized_skin_model.keras"
+SKIN_MODEL_PATH = MODEL_DIR / "_skin_model.keras"
 SKIN_MAPPING_PATH = MODEL_DIR / "new_class_indices.json"
 SEGFORMER_PATH = MODEL_DIR / "segformer"
 

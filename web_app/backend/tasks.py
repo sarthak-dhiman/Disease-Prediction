@@ -98,24 +98,111 @@ def predict_task(self, image_data_b64, mode):
                  crop = masked_roi[y0:y1, x0:x1]
                  
                  label, conf = jaundice_model(crop)
-                 result.update({"label": label, "confidence": conf, "bbox": [int(x0), int(y0), int(x1), int(y1)]})
+                 result.update({
+                     "label": label, 
+                     "confidence": conf, 
+                     "bbox": [x0/w, y0/h, x1/w, y1/h] # Normalized
+                 })
              else:
                  result.update({"label": "No Skin", "confidence": 0.0})
 
         elif mode == "JAUNDICE_EYE":
+            # 1. Extract Skin Crop (Context for Model)
+            skin_crop = frame # Fallback
+            if cv2.countNonZero(skin_mask) > 100:
+                 y, x = np.where(skin_mask > 0)
+                 y0, y1, x0, x1 = y.min(), y.max(), x.min(), x.max()
+                 masked_skin = cv2.bitwise_and(frame, frame, mask=skin_mask)
+                 skin_crop = masked_skin[y0:y1, x0:x1]
+
             eyes = seg_model.get_eye_rois(mask, frame)
             found_eyes = []
+            
+            any_jaundice = False
+            
             for crop, name, (x1, y1, x2, y2) in eyes:
+                # Apply Iris Masking to remove colored iris (which confuses the model)
+                crop_masked, method = seg_model.apply_iris_mask(crop)
+                
                 from inference_sclera import predict_sclera_jaundice
-                # Need skin crop too
-                label, conf = predict_sclera_jaundice(frame, crop) # frame acts as skin fallback if needed
-                found_eyes.append({
+                
+                # Pass accurate skin_crop + eye_crop
+                label, conf = predict_sclera_jaundice(skin_crop, crop_masked)
+                
+                if label == "Jaundice":
+                    any_jaundice = True
+                    
+                eye_result = {
                     "name": name, 
                     "label": label, 
-                    "confidence": conf,
-                    "bbox": [x1, y1, x2, y2]
-                })
+                    "confidence": float(conf),
+                    "bbox": [x1/w, y1/h, x2/w, y2/h], # Normalized
+                    "method": method
+                }
+                
+                if method == "fallback":
+                    eye_result["warning"] = "Blurry image detected. Using fallback mode."
+                    
+                found_eyes.append(eye_result)
+            
             result["eyes"] = found_eyes
+            
+            # DEBUG: Return the first localized/processed eye for user verification
+            if found_eyes:
+                # Get the processed crop from the last iteration or first
+                # We need to re-encode the last masked crop to show user what the AI saw
+                _, buffer = cv2.imencode('.jpg', crop_masked)
+                debug_b64 = base64.b64encode(buffer).decode('utf-8')
+                result["debug_image"] = f"data:image/jpeg;base64,{debug_b64}"
+            
+            # Fallback: If no eyes found but we are in explicit Eye Mode (e.g. macro shot), 
+            # treat the whole frame as an eye.
+            if not found_eyes:
+                 # Check if the image resembles an eye or just force it? 
+                 # For now, just force it as "Macro Eye"
+                 # Use the whole frame as crop
+                 name = "Macro/Single Eye"
+                 
+                 # Apply Iris Masking here too!
+                 frame_masked, method = seg_model.apply_iris_mask(frame)
+                 
+                 from inference_sclera import predict_sclera_jaundice
+                 # Use the frame itself as skin fallback (or a corner? No, frame is best guess)
+                 label, conf = predict_sclera_jaundice(frame, frame_masked) 
+                 
+                 if label == "Jaundice":
+                     any_jaundice = True
+
+                 eye_result = {
+                    "name": name,
+                    "label": label,
+                    "confidence": float(conf),
+                    "bbox": [0.0, 0.0, 1.0, 1.0], # Whole frame
+                    "method": method
+                 }
+                 
+                 if method == "fallback":
+                     eye_result["warning"] = "Blurry image detected. Using fallback mode."
+                 
+                 found_eyes.append(eye_result)
+                 
+                 # DEBUG: Return the masked macro frame
+                 _, buffer = cv2.imencode('.jpg', frame_masked)
+                 debug_b64 = base64.b64encode(buffer).decode('utf-8')
+                 result["debug_image"] = f"data:image/jpeg;base64,{debug_b64}"
+            
+            # Aggregate Result for UI
+            if not found_eyes:
+                # Should not reach here due to fallback, but safe to keep
+                result["label"] = "No Eyes Detected"
+                result["confidence"] = 0.0
+            elif any_jaundice:
+                result["label"] = "Jaundice"
+                # Avg confidence of jaundice eyes? Or Max? Taking Max is safer for alerts.
+                result["confidence"] = max([e["confidence"] for e in found_eyes if e["label"] == "Jaundice"])
+            else:
+                result["label"] = "Normal"
+                result["confidence"] = max([e["confidence"] for e in found_eyes])
             
         elif mode == "SKIN_DISEASE":
              # Detect on Skin
@@ -126,7 +213,11 @@ def predict_task(self, image_data_b64, mode):
                  crop = masked_roi[y0:y1, x0:x1]
                  
                  label, conf = skin_model(crop)
-                 result.update({"label": label, "confidence": float(conf), "bbox": [int(x0), int(y0), int(x1), int(y1)]})
+                 result.update({
+                     "label": label, 
+                     "confidence": float(conf), 
+                     "bbox": [x0/w, y0/h, x1/w, y1/h] # Normalized
+                 })
              else:
                  result.update({"label": "No Skin", "confidence": 0.0})
 

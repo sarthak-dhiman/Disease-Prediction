@@ -138,50 +138,81 @@ class SegFormerWrapper:
 
     def apply_iris_mask(self, eye_img):
         """
-        detects the iris (darker circular area) and masks it out.
+        Detects the iris using Hough Circles (robust to blur) or Fallback Thresholding.
         Returns the image with the iris blacked out.
         """
         if eye_img is None or eye_img.size == 0:
             return eye_img
             
-        # 1. Convert to Gray
+        h, w = eye_img.shape[:2]
         gray = cv2.cvtColor(eye_img, cv2.COLOR_BGR2GRAY)
         
-        # 2. Improve Contrast to separate Iris (dark) from Sclera (light)
-        # CLAHE (Contrast Limited Adaptive Histogram Equalization) is great for this
+        # --- STRATEGY 1: Hough Circle Transform (Best for Blurry/Circular shapes) ---
+        # Blur slightly to reduce noise
+        blurred_hough = cv2.medianBlur(gray, 5)
+        
+        # HoughCircles params:
+        # dp=1: input resolution
+        # minDist=w/2: assume only one iris per crop
+        # param1=50: Canny high threshold (lower because blur reduces gradients)
+        # param2=30: Accumulator threshold (lower = more circles detected)
+        circles = cv2.HoughCircles(
+            blurred_hough, 
+            cv2.HOUGH_GRADIENT, 
+            dp=1, 
+            minDist=w/2,
+            param1=50, 
+            param2=30,
+            minRadius=int(min(h,w)*0.10), # Iris is at least 10%
+            maxRadius=int(min(h,w)*0.55)  # Iris is at most 55%
+        )
+        
+        mask = np.ones_like(eye_img) * 255
+        
+        if circles is not None:
+             circles = np.uint16(np.around(circles))
+             # Take the strongest circle (first one)
+             for i in circles[0,:]:
+                 cx, cy, r = i[0], i[1], i[2]
+                 
+                 # Sanity check: Circle center must be somewhat central
+                 if abs(cx - w//2) < w*0.4 and abs(cy - h//2) < h*0.4:
+                     # Draw black circle on mask
+                     # Dilate slightly (10%) to ensure coverage
+                     cv2.circle(mask, (cx, cy), int(r*1.1), (0,0,0), -1)
+                     
+                     # SUCCESS: Used Hough
+                     return cv2.bitwise_and(eye_img, mask), "hough"
+
+        # --- STRATEGY 2 (Fallback): Contrast + Contours (Previous Logic) ---
+        # CLAHE (Contrast Limited Adaptive Histogram Equalization)
         clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8,8))
         enhanced = clahe.apply(gray)
         
-        # 3. Thresholding to find dark regions (Iris + Pupil)
-        # Sclera should be bright. Iris should be dark.
-        # We use a fixed threshold or Otsu.
-        # Let's try Otsu after Gaussian Blur
         blurred = cv2.GaussianBlur(enhanced, (7, 7), 0)
+        
+        # Otsu Thresholding
         _, thresh = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
         
-        # Fallback: If Otsu makes everything white (bad lighting), use fixed
+        # Safety Check: If OTSU makes everything white (bad lighting)
         white_pixel_ratio = cv2.countNonZero(thresh) / (thresh.shape[0] * thresh.shape[1])
-        if white_pixel_ratio > 0.6: # If > 60% is "dark" (inverted), Otsu failed
+        if white_pixel_ratio > 0.6: 
              _, thresh = cv2.threshold(blurred, 80, 255, cv2.THRESH_BINARY_INV)
 
-        # 4. Filter Contours (Find the Iris)
         contours, _ = cv2.findContours(thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         
-        mask = np.ones_like(eye_img) * 255 # White mask (Keep everything by default)
+        best_c = None
+        max_area = 0
+        center = (w//2, h//2)
         
         if contours:
-            # Assume Iris is the largest "round-ish" dark object near center
-            h, w = gray.shape
-            center = (w//2, h//2)
-            
-            best_c = None
-            max_area = 0
-            
             for c in contours:
                 area = cv2.contourArea(c)
                 # Filter noise
                 if area < (h*w)*0.02: continue 
-                
+                # Filter massive blobs (likely the whole frame/socket)
+                if area > (h*w)*0.55: continue
+
                 # Check circularity (optional but good for iris)
                 perimeter = cv2.arcLength(c, True)
                 if perimeter == 0: continue
@@ -209,12 +240,17 @@ class SegFormerWrapper:
                  # Draw a circle around it to be sure (dilate the removal)
                  (x,y), radius = cv2.minEnclosingCircle(best_c)
                  center_c = (int(x), int(y))
-                 radius_c = int(radius * 1.1) # Expand slightly to cover boundaries
+                 
+                 # Constraint Radius (Prevent massive blobs)
+                 max_radius = min(h, w) * 0.45
+                 radius_c = int(min(radius * 1.1, max_radius)) 
+                 
                  cv2.circle(mask, center_c, radius_c, (0, 0, 0), -1)
 
         # Apply mask
         eye_masked = cv2.bitwise_and(eye_img, mask)
-        return eye_masked
+        # Fallback used
+        return eye_masked, "fallback"
 
     def get_skin_mask(self, mask):
         """

@@ -14,6 +14,10 @@ WORKDIR /app
 COPY web_app/backend/requirements_web.txt .
 RUN pip install --no-cache-dir -r requirements_web.txt
 
+# Force Cache Bust to ensure updated inference scripts are copied
+ENV CACHEBUST=1
+
+
 # Copy Root-Level Inference Scripts (Crucial for importing segformer_utils, etc.)
 COPY segformer_utils.py .
 COPY inference.py .
